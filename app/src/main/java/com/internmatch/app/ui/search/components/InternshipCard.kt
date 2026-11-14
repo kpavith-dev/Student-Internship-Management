@@ -30,8 +30,8 @@ import com.internmatch.app.ui.search.InternshipItemUiState
 fun InternshipCard(
     itemUiState: InternshipItemUiState,
     onToggleBookmark: (String) -> Unit,
-    onApply: ((Internship) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onApply: ((Internship) -> Unit)? = null
 ) {
     val internship = itemUiState.internship
 

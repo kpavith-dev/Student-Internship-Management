@@ -31,8 +31,8 @@ fun BookmarkScreen(
     onRemoveBookmark: (String) -> Unit,
     onRetry: () -> Unit,
     onClearError: () -> Unit,
-    onApply: ((com.internmatch.app.domain.model.Internship) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onApply: ((com.internmatch.app.domain.model.Internship) -> Unit)? = null
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(
