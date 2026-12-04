@@ -27,6 +27,7 @@ interface FirebaseAuthClient {
     suspend fun createUserWithEmailAndPassword(email: String, password: String): TypedAuthResult
     suspend fun sendPasswordResetEmail(email: String)
     fun signOut()
+    suspend fun deleteCurrentUser()
 }
 
 /**
@@ -53,7 +54,8 @@ data class TypedAuthResult(
  * - Domain-level error mapping ([AuthException]).
  */
 class FirebaseAuthRepository(
-    private val firebaseAuthClient: FirebaseAuthClient? = null
+    private val firebaseAuthClient: FirebaseAuthClient? = null,
+    private val userAccountClient: FirebaseUserAccountClient? = null
 ) : AuthRepository {
 
     private val userSessionState = MutableStateFlow<User?>(null)
@@ -118,7 +120,7 @@ class FirebaseAuthRepository(
             )
         }
 
-        if (!isFirebaseConfigured || firebaseAuthClient == null) {
+        if (!isFirebaseConfigured || firebaseAuthClient == null || userAccountClient == null) {
             return Result.failure(
                 AuthException.ServiceUnavailable(
                     "Firebase Authentication is unconfigured. Add google-services.json to app directory."
@@ -126,14 +128,48 @@ class FirebaseAuthRepository(
             )
         }
 
-        return try {
+        val user = try {
             val authResult = firebaseAuthClient.createUserWithEmailAndPassword(email.trim(), password)
-            val user = mapTypedAuthResultToUser(authResult, displayNameOverride = displayName, role = role)
+            mapTypedAuthResultToUser(authResult, displayNameOverride = displayName, role = role)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            return Result.failure(mapExceptionToDomain(e))
+        }
+
+        return try {
+            userAccountClient.createUserDocument(user)
             userSessionState.value = user
             Result.success(user)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            Result.failure(mapExceptionToDomain(e))
+            rollBackRegistration(firebaseAuthClient)
+            Result.failure(
+                AuthException.Unknown(
+                    "Registration failed because your account profile could not be saved. Please try again.",
+                    e
+                )
+            )
+        }
+    }
+
+    /**
+     * Best-effort removal of an Auth account that has no /users document.
+     * Secondary failures are ignored so the original error is the one reported.
+     */
+    private suspend fun rollBackRegistration(client: FirebaseAuthClient) {
+        try {
+            client.deleteCurrentUser()
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+        }
+        signOutQuietly(client)
+    }
+
+    private fun signOutQuietly(client: FirebaseAuthClient) {
+        try {
+            client.signOut()
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
         }
     }
 

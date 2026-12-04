@@ -9,6 +9,7 @@ import com.internmatch.app.data.repository.DefaultFirebaseBookmarkClient
 import com.internmatch.app.data.repository.DefaultFirebaseApplicationClient
 import com.internmatch.app.data.repository.DefaultFirebaseInternshipClient
 import com.internmatch.app.data.repository.DefaultFirebaseStudentProfileClient
+import com.internmatch.app.data.repository.DefaultFirebaseUserAccountClient
 import com.internmatch.app.data.repository.DefaultSkillRepository
 import com.internmatch.app.data.repository.FirebaseAuthRepository
 import com.internmatch.app.data.repository.FirebaseBookmarkClient
@@ -122,8 +123,19 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             null
         }
 
+        val userAccountClient = if (isFirebaseInitialized) {
+            try {
+                DefaultFirebaseUserAccountClient(FirebaseFirestore.getInstance())
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+
         FirebaseAuthRepository(
-            firebaseAuthClient = firebaseAuthClient
+            firebaseAuthClient = firebaseAuthClient,
+            userAccountClient = userAccountClient
         )
     }
 

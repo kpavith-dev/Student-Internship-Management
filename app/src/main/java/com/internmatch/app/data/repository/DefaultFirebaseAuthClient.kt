@@ -50,4 +50,8 @@ class DefaultFirebaseAuthClient(
     override fun signOut() {
         firebaseAuth.signOut()
     }
+
+    override suspend fun deleteCurrentUser() {
+        firebaseAuth.currentUser?.delete()?.await()
+    }
 }
