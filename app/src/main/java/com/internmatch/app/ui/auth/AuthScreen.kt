@@ -22,6 +22,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -43,6 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.internmatch.app.domain.model.UserRole
 
+/** Roles offered at self-registration. ADMIN accounts are provisioned manually. */
+private val signUpRoles = listOf(
+    UserRole.STUDENT to "Student",
+    UserRole.PROVIDER to "Internship Provider"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
@@ -60,6 +69,7 @@ fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf(UserRole.STUDENT) }
 
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { error ->
@@ -114,7 +124,7 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = if (isSignUpMode) "Create Student Account" else "Welcome Back",
+                    text = if (isSignUpMode) "Create Account" else "Welcome Back",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -153,13 +163,27 @@ fun AuthScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        if (isSignUpMode) {
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                signUpRoles.forEachIndexed { index, (role, label) ->
+                                    SegmentedButton(
+                                        selected = selectedRole == role,
+                                        onClick = { selectedRole = role },
+                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = signUpRoles.size)
+                                    ) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Button(
                             enabled = !uiState.isLoading,
                             onClick = {
                                 if (isSignUpMode) {
-                                    onSignUp(email, password, displayName, UserRole.STUDENT)
+                                    onSignUp(email, password, displayName, selectedRole)
                                 } else {
                                     onSignIn(email, password)
                                 }

@@ -2,6 +2,7 @@ package com.internmatch.app.ui.application
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.internmatch.app.domain.model.isStudent
 import com.internmatch.app.domain.repository.ApplicationRepository
 import com.internmatch.app.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,7 +87,7 @@ class ApplicationViewModel(
     fun observeStudentApplications() {
         viewModelScope.launch {
             authRepository.currentUser.collect { user ->
-                if (user == null) {
+                if (user == null || !user.isStudent) {
                     _applicationsState.update {
                         it.copy(isLoading = false, applications = emptyList(), isEmpty = true, errorMessage = null)
                     }

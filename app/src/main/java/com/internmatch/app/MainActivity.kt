@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModelProvider
@@ -32,6 +34,8 @@ import com.internmatch.app.core.di.AuthViewModelFactory
 import com.internmatch.app.core.di.ProfileViewModelFactory
 import com.internmatch.app.core.di.SearchViewModelFactory
 import com.internmatch.app.domain.model.Internship
+import com.internmatch.app.domain.model.UserRole
+import com.internmatch.app.ui.admin.AdminHomeScreen
 import com.internmatch.app.ui.application.ApplicationDetailDialog
 import com.internmatch.app.ui.application.ApplicationDetailsUiState
 import com.internmatch.app.ui.application.ApplicationSubmissionUiState
@@ -46,6 +50,7 @@ import com.internmatch.app.ui.bookmark.BookmarkViewModel
 import com.internmatch.app.ui.profile.StudentProfileScreen
 import com.internmatch.app.ui.profile.StudentProfileUiState
 import com.internmatch.app.ui.profile.StudentProfileViewModel
+import com.internmatch.app.ui.provider.ProviderHomeScreen
 import com.internmatch.app.ui.search.InternshipSearchScreen
 import com.internmatch.app.ui.search.InternshipSearchUiState
 import com.internmatch.app.ui.search.InternshipSearchViewModel
@@ -65,47 +70,60 @@ class MainActivity : ComponentActivity() {
             AuthViewModelFactory(appContainer.authRepository)
         )[AuthViewModel::class.java]
 
-        val profileViewModel = ViewModelProvider(
-            this,
-            ProfileViewModelFactory(
-                profileRepository = appContainer.studentProfileRepository,
+        // Student ViewModels load data as soon as they are created, so they are
+        // only instantiated once a STUDENT session reaches the student home.
+        val profileViewModel by lazy {
+            ViewModelProvider(
+                this,
+                ProfileViewModelFactory(
+                    profileRepository = appContainer.studentProfileRepository,
+                    authRepository = appContainer.authRepository,
+                    skillRepository = appContainer.skillRepository
+                )
+            )[StudentProfileViewModel::class.java]
+        }
+
+        val searchViewModelFactory by lazy {
+            SearchViewModelFactory(
+                internshipRepository = appContainer.internshipRepository,
+                bookmarkRepository = appContainer.bookmarkRepository,
+                studentProfileRepository = appContainer.studentProfileRepository,
                 authRepository = appContainer.authRepository,
-                skillRepository = appContainer.skillRepository
+                matchScoreProvider = appContainer.matchScoreProvider
             )
-        )[StudentProfileViewModel::class.java]
+        }
 
-        val searchViewModelFactory = SearchViewModelFactory(
-            internshipRepository = appContainer.internshipRepository,
-            bookmarkRepository = appContainer.bookmarkRepository,
-            studentProfileRepository = appContainer.studentProfileRepository,
-            authRepository = appContainer.authRepository,
-            matchScoreProvider = appContainer.matchScoreProvider
-        )
+        val searchViewModel by lazy {
+            ViewModelProvider(this, searchViewModelFactory)[InternshipSearchViewModel::class.java]
+        }
+        val bookmarkViewModel by lazy {
+            ViewModelProvider(this, searchViewModelFactory)[BookmarkViewModel::class.java]
+        }
 
-        val searchViewModel = ViewModelProvider(this, searchViewModelFactory)[InternshipSearchViewModel::class.java]
-        val bookmarkViewModel = ViewModelProvider(this, searchViewModelFactory)[BookmarkViewModel::class.java]
-
-        val applicationViewModel = ViewModelProvider(
-            this,
-            ApplicationViewModelFactory(
-                applicationRepository = appContainer.applicationRepository,
-                authRepository = appContainer.authRepository
-            )
-        )[ApplicationViewModel::class.java]
+        val applicationViewModel by lazy {
+            ViewModelProvider(
+                this,
+                ApplicationViewModelFactory(
+                    applicationRepository = appContainer.applicationRepository,
+                    authRepository = appContainer.authRepository
+                )
+            )[ApplicationViewModel::class.java]
+        }
 
         setContent {
             InternMatchTheme {
                 val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
-                val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
-                val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
-                val bookmarkUiState by bookmarkViewModel.uiState.collectAsStateWithLifecycle()
+                val currentUser = authUiState.currentUser
 
-                val submissionUiState by applicationViewModel.submissionState.collectAsStateWithLifecycle()
-                val studentApplicationsUiState by applicationViewModel.applicationsState.collectAsStateWithLifecycle()
-                val detailsUiState by applicationViewModel.detailsState.collectAsStateWithLifecycle()
+                when {
+                    authUiState.isRestoringSession -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
 
-                if (authUiState.currentUser == null) {
-                    AuthScreen(
+                    currentUser == null -> AuthScreen(
                         uiState = authUiState,
                         onSignIn = authViewModel::signIn,
                         onSignUp = authViewModel::signUp,
@@ -114,20 +132,42 @@ class MainActivity : ComponentActivity() {
                         onClearSuccess = authViewModel::clearSuccess,
                         modifier = Modifier.fillMaxSize()
                     )
-                } else {
-                    MainAppContent(
-                        authViewModel = authViewModel,
-                        profileViewModel = profileViewModel,
-                        profileUiState = profileUiState,
-                        searchViewModel = searchViewModel,
-                        searchUiState = searchUiState,
-                        bookmarkViewModel = bookmarkViewModel,
-                        bookmarkUiState = bookmarkUiState,
-                        applicationViewModel = applicationViewModel,
-                        submissionUiState = submissionUiState,
-                        studentApplicationsUiState = studentApplicationsUiState,
-                        detailsUiState = detailsUiState
-                    )
+
+                    else -> when (currentUser.role) {
+                        UserRole.STUDENT -> {
+                            val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+                            val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
+                            val bookmarkUiState by bookmarkViewModel.uiState.collectAsStateWithLifecycle()
+
+                            val submissionUiState by applicationViewModel.submissionState.collectAsStateWithLifecycle()
+                            val studentApplicationsUiState by applicationViewModel.applicationsState.collectAsStateWithLifecycle()
+                            val detailsUiState by applicationViewModel.detailsState.collectAsStateWithLifecycle()
+
+                            StudentHomeContent(
+                                authViewModel = authViewModel,
+                                profileViewModel = profileViewModel,
+                                profileUiState = profileUiState,
+                                searchViewModel = searchViewModel,
+                                searchUiState = searchUiState,
+                                bookmarkViewModel = bookmarkViewModel,
+                                bookmarkUiState = bookmarkUiState,
+                                applicationViewModel = applicationViewModel,
+                                submissionUiState = submissionUiState,
+                                studentApplicationsUiState = studentApplicationsUiState,
+                                detailsUiState = detailsUiState
+                            )
+                        }
+
+                        UserRole.PROVIDER -> ProviderHomeScreen(
+                            onSignOut = authViewModel::signOut,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        UserRole.ADMIN -> AdminHomeScreen(
+                            onSignOut = authViewModel::signOut,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -136,7 +176,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainAppContent(
+private fun StudentHomeContent(
     authViewModel: AuthViewModel,
     profileViewModel: StudentProfileViewModel,
     profileUiState: StudentProfileUiState,

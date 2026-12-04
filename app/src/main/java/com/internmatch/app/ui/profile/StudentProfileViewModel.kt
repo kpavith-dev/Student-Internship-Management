@@ -6,6 +6,7 @@ import com.internmatch.app.domain.model.ContactInfo
 import com.internmatch.app.domain.model.ProficiencyLevel
 import com.internmatch.app.domain.model.SkillProficiency
 import com.internmatch.app.domain.model.StudentProfile
+import com.internmatch.app.domain.model.isStudent
 import com.internmatch.app.domain.repository.AuthRepository
 import com.internmatch.app.domain.repository.SkillRepository
 import com.internmatch.app.domain.repository.StudentProfileRepository
@@ -47,7 +48,7 @@ class StudentProfileViewModel(
         viewModelScope.launch {
             authRepository.currentUser.collect { user ->
                 val currentProfileUid = _uiState.value.profile?.studentId
-                if (user == null) {
+                if (user == null || !user.isStudent) {
                     activeProfileLoadJob?.cancel()
                     _uiState.update {
                         it.copy(
