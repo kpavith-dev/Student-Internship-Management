@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.internmatch.app.domain.model.AuthException
+import com.internmatch.app.domain.model.User
 import com.internmatch.app.domain.model.UserRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -27,11 +28,122 @@ class FirebaseAuthRepositoryTest {
 
     private lateinit var repository: FirebaseAuthRepository
     private lateinit var mockAuthClient: MockFirebaseAuthClient
+    private lateinit var fakeUserAccountClient: FakeFirebaseUserAccountClient
 
     @Before
     fun setUp() {
         mockAuthClient = MockFirebaseAuthClient()
-        repository = FirebaseAuthRepository(firebaseAuthClient = mockAuthClient)
+        fakeUserAccountClient = FakeFirebaseUserAccountClient()
+        fakeUserAccountClient.documents["uid_123"] =
+            User("uid_123", "student@test.com", "Mock User", UserRole.STUDENT)
+        repository = FirebaseAuthRepository(
+            firebaseAuthClient = mockAuthClient,
+            userAccountClient = fakeUserAccountClient
+        )
+    }
+
+    @Test
+    fun signUp_provider_writesUserDocumentAndReturnsProvider() = runBlocking {
+        val result = repository.signUp("provider@test.com", "securePass123", "Acme HR", UserRole.PROVIDER)
+
+        assertTrue(result.isSuccess)
+        assertEquals(UserRole.PROVIDER, result.getOrNull()?.role)
+        assertEquals(UserRole.PROVIDER, fakeUserAccountClient.documents["uid_456"]?.role)
+        assertEquals("Acme HR", fakeUserAccountClient.documents["uid_456"]?.displayName)
+        assertEquals(result.getOrNull(), repository.getCurrentUser())
+    }
+
+    @Test
+    fun signUp_documentWriteFails_rollsBackAndKeepsSessionNull() = runBlocking {
+        fakeUserAccountClient.createFailure = RuntimeException("PERMISSION_DENIED")
+
+        val result = repository.signUp("new@test.com", "securePass123", "New User", UserRole.STUDENT)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is AuthException)
+        assertEquals(1, mockAuthClient.deleteCurrentUserCalls)
+        assertEquals(1, mockAuthClient.signOutCalls)
+        assertNull(repository.getCurrentUser())
+    }
+
+    @Test
+    fun signUp_documentWriteAndDeleteFail_stillSignsOutAndReturnsFailure() = runBlocking {
+        fakeUserAccountClient.createFailure = RuntimeException("PERMISSION_DENIED")
+        mockAuthClient.deleteFailure = RuntimeException("Delete failed")
+
+        val result = repository.signUp("new@test.com", "securePass123", "New User", UserRole.STUDENT)
+
+        assertTrue(result.isFailure)
+        assertEquals(1, mockAuthClient.signOutCalls)
+        assertNull(repository.getCurrentUser())
+    }
+
+    @Test
+    fun signIn_loadsStoredRoleAndDisplayName() = runBlocking {
+        fakeUserAccountClient.documents["uid_123"] =
+            User("uid_123", "provider@test.com", "Stored Name", UserRole.PROVIDER)
+
+        val result = repository.signIn("provider@test.com", "validPass123")
+
+        assertTrue(result.isSuccess)
+        assertEquals(UserRole.PROVIDER, result.getOrNull()?.role)
+        assertEquals("Stored Name", result.getOrNull()?.displayName)
+    }
+
+    @Test
+    fun signIn_missingUserDocument_failsAndSignsOut() = runBlocking {
+        fakeUserAccountClient.documents.clear()
+
+        val result = repository.signIn("student@test.com", "validPass123")
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is AuthException.InvalidCredentials)
+        assertEquals("Account profile not found. Please contact support.", result.exceptionOrNull()?.message)
+        assertEquals(1, mockAuthClient.signOutCalls)
+        assertNull(repository.getCurrentUser())
+    }
+
+    @Test
+    fun restoreSession_existingFirebaseUserWithDocument_returnsUser() = runBlocking {
+        mockAuthClient.signedInUser = TypedAuthResult("uid_123", "student@test.com")
+
+        val result = repository.restoreSession()
+
+        assertTrue(result.isSuccess)
+        assertEquals("uid_123", result.getOrNull()?.id)
+        assertEquals(result.getOrNull(), repository.getCurrentUser())
+    }
+
+    @Test
+    fun restoreSession_noFirebaseUser_returnsSuccessNull() = runBlocking {
+        val result = repository.restoreSession()
+
+        assertTrue(result.isSuccess)
+        assertNull(result.getOrNull())
+        assertNull(repository.getCurrentUser())
+    }
+
+    @Test
+    fun restoreSession_missingDocument_signsOutAndReturnsSuccessNull() = runBlocking {
+        mockAuthClient.signedInUser = TypedAuthResult("uid_unknown", "ghost@test.com")
+
+        val result = repository.restoreSession()
+
+        assertTrue(result.isSuccess)
+        assertNull(result.getOrNull())
+        assertEquals(1, mockAuthClient.signOutCalls)
+    }
+
+    @Test
+    fun restoreSession_loadFails_returnsFailureAndKeepsFirebaseSession() = runBlocking {
+        mockAuthClient.signedInUser = TypedAuthResult("uid_123", "student@test.com")
+        fakeUserAccountClient.getFailure = RuntimeException("Unavailable")
+
+        val result = repository.restoreSession()
+
+        assertTrue(result.isFailure)
+        assertEquals(0, mockAuthClient.signOutCalls)
+        assertNull(repository.getCurrentUser())
     }
 
     @Test
@@ -166,6 +278,18 @@ class MockFirebaseAuthClient : FirebaseAuthClient {
     override var isConfigured: Boolean = true
     var shouldFailSignOut: Boolean = false
     var shouldFailPasswordReset: Boolean = false
+    var signedInUser: TypedAuthResult? = null
+    var deleteCurrentUserCalls: Int = 0
+    var signOutCalls: Int = 0
+    var deleteFailure: Throwable? = null
+
+    override suspend fun deleteCurrentUser() {
+        deleteCurrentUserCalls++
+        deleteFailure?.let { throw it }
+        signedInUser = null
+    }
+
+    override fun currentUserSnapshot(): TypedAuthResult? = signedInUser
 
     override suspend fun signInWithEmailAndPassword(email: String, password: String): TypedAuthResult {
         return TypedAuthResult("uid_123", email, "Mock User")
@@ -182,8 +306,10 @@ class MockFirebaseAuthClient : FirebaseAuthClient {
     }
 
     override fun signOut() {
+        signOutCalls++
         if (shouldFailSignOut) {
             throw RuntimeException("Sign-out network error")
         }
+        signedInUser = null
     }
 }
