@@ -51,7 +51,8 @@ fun InternshipSearchScreen(
     onToggleBookmark: (String) -> Unit,
     onRetry: () -> Unit,
     onClearError: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onApply: ((com.internmatch.app.domain.model.Internship) -> Unit)? = null
 ) {
     var domainExpanded by remember { mutableStateOf(false) }
     var districtExpanded by remember { mutableStateOf(false) }
@@ -290,7 +291,8 @@ fun InternshipSearchScreen(
                     ) { item ->
                         InternshipCard(
                             itemUiState = item,
-                            onToggleBookmark = onToggleBookmark
+                            onToggleBookmark = onToggleBookmark,
+                            onApply = onApply
                         )
                     }
                 }

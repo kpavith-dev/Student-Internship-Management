@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import java.util.Locale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -269,7 +270,7 @@ private fun ProfileDetailsContent(
                 InfoRow(label = "Academic Year", value = "Year ${profile.academicYear}")
                 InfoRow(label = "Semester", value = "Semester ${profile.semester}")
                 if (profile.gpa != null) {
-                    InfoRow(label = "GPA", value = String.format("%.2f", profile.gpa))
+                    InfoRow(label = "GPA", value = String.format(Locale.getDefault(), "%.2f", profile.gpa))
                 }
                 if (profile.bio.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
