@@ -28,6 +28,7 @@ interface FirebaseAuthClient {
     suspend fun sendPasswordResetEmail(email: String)
     fun signOut()
     suspend fun deleteCurrentUser()
+    fun currentUserSnapshot(): TypedAuthResult?
 }
 
 /**
@@ -76,7 +77,7 @@ class FirebaseAuthRepository(
             return Result.failure(AuthException.InvalidEmail())
         }
 
-        if (!isFirebaseConfigured || firebaseAuthClient == null) {
+        if (!isFirebaseConfigured || firebaseAuthClient == null || userAccountClient == null) {
             return Result.failure(
                 AuthException.ServiceUnavailable(
                     "Firebase Authentication is unconfigured. Add google-services.json to app directory."
@@ -84,15 +85,63 @@ class FirebaseAuthRepository(
             )
         }
 
+        val authResult = try {
+            firebaseAuthClient.signInWithEmailAndPassword(email.trim(), password)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            return Result.failure(mapExceptionToDomain(e))
+        }
+
         return try {
-            val authResult = firebaseAuthClient.signInWithEmailAndPassword(email.trim(), password)
-            val user = mapTypedAuthResultToUser(authResult)
+            val user = loadStoredUser(userAccountClient, authResult)
+            if (user == null) {
+                signOutQuietly(firebaseAuthClient)
+                Result.failure(
+                    AuthException.InvalidCredentials("Account profile not found. Please contact support.")
+                )
+            } else {
+                userSessionState.value = user
+                Result.success(user)
+            }
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            signOutQuietly(firebaseAuthClient)
+            Result.failure(mapExceptionToDomain(e))
+        }
+    }
+
+    override suspend fun restoreSession(): Result<User?> {
+        if (!isFirebaseConfigured || firebaseAuthClient == null || userAccountClient == null) {
+            return Result.success(null)
+        }
+
+        return try {
+            val snapshot = firebaseAuthClient.currentUserSnapshot()
+                ?: return Result.success(null)
+            val user = loadStoredUser(userAccountClient, snapshot)
+            if (user == null) {
+                signOutQuietly(firebaseAuthClient)
+            }
             userSessionState.value = user
             Result.success(user)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
+            // The Firebase session is kept so a later launch can retry (e.g. after a network error)
             Result.failure(mapExceptionToDomain(e))
         }
+    }
+
+    /**
+     * Loads the /users document for an authenticated account. The stored role is authoritative;
+     * blank email or display name fields fall back to the Auth account values.
+     */
+    private suspend fun loadStoredUser(client: FirebaseUserAccountClient, authResult: TypedAuthResult): User? {
+        val stored = client.getUserDocument(authResult.uid) ?: return null
+        val fallback = mapTypedAuthResultToUser(authResult, role = stored.role)
+        return stored.copy(
+            email = stored.email.ifBlank { fallback.email },
+            displayName = stored.displayName.ifBlank { fallback.displayName }
+        )
     }
 
     override suspend fun signUp(

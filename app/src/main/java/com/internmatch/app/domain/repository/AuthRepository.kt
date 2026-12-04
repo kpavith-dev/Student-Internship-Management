@@ -20,6 +20,11 @@ interface AuthRepository {
     suspend fun getCurrentUser(): User?
 
     /**
+     * Restores a previously persisted session, returning the signed-in [User] or null if there is none.
+     */
+    suspend fun restoreSession(): Result<User?> = Result.success(null)
+
+    /**
      * Authenticates a user using email and password credentials.
      */
     suspend fun signIn(email: String, password: String): Result<User>

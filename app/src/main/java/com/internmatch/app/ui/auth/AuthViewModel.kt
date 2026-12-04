@@ -25,6 +25,20 @@ class AuthViewModel(
 
     init {
         observeCurrentUser()
+        restoreSession()
+    }
+
+    private fun restoreSession() {
+        viewModelScope.launch {
+            val result = authRepository.restoreSession()
+            _uiState.update {
+                it.copy(
+                    isRestoringSession = false,
+                    currentUser = result.getOrNull() ?: it.currentUser,
+                    errorMessage = result.exceptionOrNull()?.message ?: it.errorMessage
+                )
+            }
+        }
     }
 
     private fun observeCurrentUser() {
@@ -160,6 +174,7 @@ class AuthViewModel(
             _uiState.update {
                 AuthUiState(
                     currentUser = null,
+                    isRestoringSession = false,
                     isLoading = false,
                     isSuccess = true,
                     successMessage = "Signed out."

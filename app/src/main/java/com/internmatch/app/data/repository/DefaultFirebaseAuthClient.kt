@@ -54,4 +54,13 @@ class DefaultFirebaseAuthClient(
     override suspend fun deleteCurrentUser() {
         firebaseAuth.currentUser?.delete()?.await()
     }
+
+    override fun currentUserSnapshot(): TypedAuthResult? {
+        val user = firebaseAuth.currentUser ?: return null
+        return TypedAuthResult(
+            uid = user.uid,
+            email = user.email ?: "",
+            displayName = user.displayName
+        )
+    }
 }
