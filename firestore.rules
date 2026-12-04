@@ -8,9 +8,13 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.uid == userId;
 
       // Allow newly registered user to create their initial user account document (role must be STUDENT or PROVIDER, non-ADMIN)
+      // ADMIN accounts are not self-registrable: create them manually in the Firebase console (document role = "ADMIN").
       allow create: if request.auth != null && request.auth.uid == userId
-        && request.resource.data.role in ['STUDENT', 'PROVIDER']
-        && request.resource.data.role != 'ADMIN';
+        && request.resource.data.keys().hasOnly(['id','email','displayName','role','createdAt'])
+        && request.resource.data.id == userId
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role in ['STUDENT','PROVIDER']
+        && request.resource.data.createdAt is number;
 
       // Disallow user self-modification or role tampering on existing user documents
       allow update, delete: if false;
